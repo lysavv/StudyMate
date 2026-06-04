@@ -2,6 +2,7 @@ package com.example.studymate
 
 import android.graphics.Color
 import android.os.Bundle
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -9,69 +10,73 @@ import android.widget.ImageView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.util.Calendar
+import java.util.Locale
 
-class JadwalActivity : AppCompatActivity() {
+class JadwalActivity : AppCompatActivity(), JadwalAdapter.OnJadwalClickListener {
 
     private var hariAktif = "Senin"
     private var warnaDipilih = R.drawable.bg_time_blue
     private lateinit var adapter: JadwalAdapter
-
-    // Data dummy (contoh pelajar, tapi UI general)
-    private val dataPerHari = mapOf(
-        "Senin" to listOf(
-            JadwalData("07:00", "Matematika", "Ruang 1", "➗", R.drawable.bg_time_blue),
-            JadwalData("08:30", "Bahasa Inggris", "Ruang 2", "", R.drawable.bg_time_purple),
-            JadwalData("10:00", "Pendidikan Agama", "Ruang 3", "🕌", R.drawable.bg_time_green),
-            JadwalData("11:30", "IPA", "Ruang 4", "🧪", R.drawable.bg_time_orange)
-        ),
-        "Selasa" to listOf(
-            JadwalData("07:30", "Bahasa Indonesia", "Ruang 2", "📖", R.drawable.bg_time_pink),
-            JadwalData("09:00", "IPS", "Ruang 5", "", R.drawable.bg_time_blue),
-            JadwalData("10:30", "PJOK", "Lapangan", "⚽", R.drawable.bg_time_green)
-        ),
-        "Rabu" to listOf(
-            JadwalData("07:00", "Matematika", "Ruang 1", "➗", R.drawable.bg_time_blue),
-            JadwalData("08:30", "Seni Budaya", "Ruang 6", "🎨", R.drawable.bg_time_pink),
-            JadwalData("10:00", "Bahasa Inggris", "Ruang 2", "🔤", R.drawable.bg_time_purple)
-        ),
-        "Kamis" to listOf(
-            JadwalData("07:30", "IPA", "Ruang 4", "🧪", R.drawable.bg_time_orange),
-            JadwalData("09:00", "Pendidikan Agama", "Ruang 3", "🕌", R.drawable.bg_time_green),
-            JadwalData("10:30", "Bahasa Indonesia", "Ruang 2", "", R.drawable.bg_time_pink)
-        ),
-        "Jumat" to listOf(
-            JadwalData("07:00", "Upacara Bendera", "Lapangan", "🚩", R.drawable.bg_time_red),
-            JadwalData("08:00", "Bahasa Inggris", "Ruang 2", "🔤", R.drawable.bg_time_purple),
-            JadwalData("09:30", "Praktikum IPA", "Lab", "🔬", R.drawable.bg_time_orange)
-        ),
-        "Sabtu" to listOf(
-            JadwalData("07:00", "Ekstrakurikuler", "Berbagai Tempat", "", R.drawable.bg_time_blue)
-        ),
-        "Minggu" to listOf(
-            JadwalData("-", "Libur", "-", "😴", R.drawable.bg_time_purple)
-        )
-    )
+    private val listJadwalHariIni = ArrayList<JadwalData>()
+    private lateinit var rvJadwal: RecyclerView
+    private lateinit var dbHelper: DatabaseHelper
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_jadwal)
 
+        dbHelper = DatabaseHelper(this)
+
         val btnBack = findViewById<ImageView>(R.id.btnBack)
         val btnAdd = findViewById<ImageView>(R.id.btnAdd)
-        val rvJadwal = findViewById<RecyclerView>(R.id.rvJadwal)
+        rvJadwal = findViewById(R.id.rvJadwal)
 
         btnBack.setOnClickListener { finish() }
-        btnAdd.setOnClickListener { showAddJadwalDialog() }
+        btnAdd.setOnClickListener { showJadwalDialog(null) }
 
-        adapter = JadwalAdapter(dataPerHari[hariAktif] ?: emptyList())
+        adapter = JadwalAdapter(listJadwalHariIni, this)
         rvJadwal.layoutManager = LinearLayoutManager(this)
         rvJadwal.adapter = adapter
 
         setupTabClicks()
+        setHariOtomatis()
+    }
+
+    private fun setHariOtomatis() {
+        val calendar = Calendar.getInstance()
+        val namaHariIni = calendar.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.LONG, Locale("id", "ID"))
+
+        val idTabTarget = when (namaHariIni) {
+            "Senin" -> R.id.tabSenin
+            "Selasa" -> R.id.tabSelasa
+            "Rabu" -> R.id.tabRabu
+            "Kamis" -> R.id.tabKamis
+            "Jumat" -> R.id.tabJumat
+            "Sabtu" -> R.id.tabSabtu
+            "Minggu" -> R.id.tabMinggu
+            else -> R.id.tabSenin
+        }
+
+        val tabView = findViewById<TextView>(idTabTarget)
+        if (tabView != null) {
+            updateTabSelection(tabView, namaHariIni ?: "Senin")
+        } else {
+            muatDataDariDatabase()
+        }
+    }
+
+    private fun muatDataDariDatabase() {
+        listJadwalHariIni.clear()
+        val dataReal = dbHelper.getJadwalByHari(hariAktif)
+        listJadwalHariIni.addAll(dataReal)
+        adapter.updateData(listJadwalHariIni)
     }
 
     private fun setupTabClicks() {
@@ -86,7 +91,7 @@ class JadwalActivity : AppCompatActivity() {
         )
 
         tabs.forEach { (tabView, hari) ->
-            tabView.setOnClickListener {
+            tabView?.setOnClickListener {
                 updateTabSelection(tabView, hari)
             }
         }
@@ -106,30 +111,70 @@ class JadwalActivity : AppCompatActivity() {
         )
 
         allTabs.forEach { tab ->
-            tab.setBackgroundResource(R.drawable.bg_tab_inactive)
-            tab.setTextColor(Color.parseColor("#64748B"))
-            tab.typeface = null
+            tab?.setBackgroundResource(R.drawable.bg_tab_inactive)
+            tab?.setTextColor(Color.parseColor("#64748B"))
+            tab?.typeface = null
         }
 
         selectedTab.setBackgroundResource(R.drawable.bg_tab_active)
         selectedTab.setTextColor(Color.parseColor("#FFFFFF"))
         selectedTab.setTypeface(null, android.graphics.Typeface.BOLD)
 
-        val newData = dataPerHari[hari] ?: emptyList()
-        adapter.updateData(newData)
-
-        Toast.makeText(this, "Menampilkan jadwal $hari", Toast.LENGTH_SHORT).show()
+        muatDataDariDatabase()
     }
 
-    private fun showAddJadwalDialog() {
+    // --- POPUP MENU SAAT TOMBOL LIHAT JADWAL/DROPDOWN DIKLIK ---
+    override fun onEditClick(data: JadwalData) {
+        val posisi = listJadwalHariIni.indexOf(data)
+        val viewHolder = rvJadwal.findViewHolderForAdapterPosition(posisi)
+        val viewTombol = viewHolder?.itemView?.findViewById<ImageView>(R.id.btnEditJadwal)
+
+        if (viewTombol != null) {
+            val popup = PopupMenu(this, viewTombol)
+            popup.menu.add("Edit Jadwal")
+            popup.menu.add("Hapus Jadwal")
+
+            popup.setOnMenuItemClickListener { item ->
+                when (item.title) {
+                    "Edit Jadwal" -> {
+                        showJadwalDialog(data)
+                        true
+                    }
+                    "Hapus Jadwal" -> {
+                        tampilkanDialogHapus(data)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            popup.show()
+        } else {
+            showJadwalDialog(data)
+        }
+    }
+
+    override fun onDeleteClick(data: JadwalData) {
+        onEditClick(data)
+    }
+
+    override fun onStatusChange(data: JadwalData, isChecked: Boolean) {
+        data.isCompleted = isChecked
+        dbHelper.updateStatusCeklis(data.id, isChecked)
+        if (isChecked) {
+            Toast.makeText(this, "'${data.mapel}' selesai!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showJadwalDialog(jadwalLama: JadwalData?) {
         val dialog = android.app.Dialog(this)
         dialog.setContentView(R.layout.dialog_add_jadwal)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
         )
 
+        val tvTitle = dialog.findViewById<TextView>(R.id.tvTitle)
         val etMapel = dialog.findViewById<EditText>(R.id.etMapel)
         val etWaktu = dialog.findViewById<EditText>(R.id.etWaktu)
         val etRuang = dialog.findViewById<EditText>(R.id.etRuang)
@@ -137,11 +182,9 @@ class JadwalActivity : AppCompatActivity() {
         val btnSimpan = dialog.findViewById<Button>(R.id.btnSimpan)
         val spinnerHari = dialog.findViewById<Spinner>(R.id.spinnerHari)
 
-        // Setup Spinner Hari
         val daftarHari = listOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
         val adapterSpinner = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, daftarHari)
         spinnerHari.adapter = adapterSpinner
-        spinnerHari.setSelection(daftarHari.indexOf(hariAktif))
 
         val colorBlue = dialog.findViewById<ImageView>(R.id.colorBlue)
         val colorPurple = dialog.findViewById<ImageView>(R.id.colorPurple)
@@ -149,31 +192,26 @@ class JadwalActivity : AppCompatActivity() {
         val colorOrange = dialog.findViewById<ImageView>(R.id.colorOrange)
         val colorPink = dialog.findViewById<ImageView>(R.id.colorPink)
 
-        // Default: Biru terpilih
-        warnaDipilih = R.drawable.bg_time_blue
-        highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorBlue)
-
-        // Color Picker Clicks
-        colorBlue.setOnClickListener {
+        if (jadwalLama != null) {
+            tvTitle?.text = "Edit Jadwal"
+            etMapel.setText(jadwalLama.mapel)
+            etWaktu.setText(jadwalLama.waktu)
+            etRuang.setText(jadwalLama.ruang)
+            spinnerHari.setSelection(daftarHari.indexOf(hariAktif))
+            warnaDipilih = jadwalLama.bgTimeRes
+        } else {
+            tvTitle?.text = "Tambah Jadwal"
+            spinnerHari.setSelection(daftarHari.indexOf(hariAktif))
             warnaDipilih = R.drawable.bg_time_blue
-            highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorBlue)
         }
-        colorPurple.setOnClickListener {
-            warnaDipilih = R.drawable.bg_time_purple
-            highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorPurple)
-        }
-        colorGreen.setOnClickListener {
-            warnaDipilih = R.drawable.bg_time_green
-            highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorGreen)
-        }
-        colorOrange.setOnClickListener {
-            warnaDipilih = R.drawable.bg_time_orange
-            highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorOrange)
-        }
-        colorPink.setOnClickListener {
-            warnaDipilih = R.drawable.bg_time_pink
-            highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorPink)
-        }
+
+        setInitialColorHighlight(colorBlue, colorPurple, colorGreen, colorOrange, colorPink)
+
+        colorBlue?.setOnClickListener { warnaDipilih = R.drawable.bg_time_blue; highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorBlue) }
+        colorPurple?.setOnClickListener { warnaDipilih = R.drawable.bg_time_purple; highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorPurple) }
+        colorGreen?.setOnClickListener { warnaDipilih = R.drawable.bg_time_green; highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorGreen) }
+        colorOrange?.setOnClickListener { warnaDipilih = R.drawable.bg_time_orange; highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorOrange) }
+        colorPink?.setOnClickListener { warnaDipilih = R.drawable.bg_time_pink; highlightSelectedColor(colorBlue, colorPurple, colorGreen, colorOrange, colorPink, colorPink) }
 
         btnBatal.setOnClickListener { dialog.dismiss() }
 
@@ -188,12 +226,55 @@ class JadwalActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // ✅ UI DONE - Data siap dikirim ke logic/database temanmu
-            Toast.makeText(this, "✅ '$aktivitas' untuk hari $hariTerpilih berhasil ditambahkan!", Toast.LENGTH_SHORT).show()
+            if (jadwalLama == null) {
+                val dataBaru = JadwalData(
+                    waktu = waktu, mapel = aktivitas, ruang = lokasi,
+                    ikon = "📚", bgTimeRes = warnaDipilih, isCompleted = false
+                )
+                dbHelper.insertJadwal(dataBaru, hariTerpilih)
+                Toast.makeText(this, "Jadwal berhasil ditambahkan!", Toast.LENGTH_SHORT).show()
+            } else {
+                val dataUpdate = JadwalData(
+                    id = jadwalLama.id, waktu = waktu, mapel = aktivitas,
+                    ruang = lokasi, ikon = jadwalLama.ikon, bgTimeRes = warnaDipilih,
+                    isCompleted = jadwalLama.isCompleted
+                )
+                dbHelper.updateJadwal(dataUpdate, hariTerpilih)
+                Toast.makeText(this, "Jadwal berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+            }
+
+            muatDataDariDatabase()
             dialog.dismiss()
         }
 
         dialog.show()
+    }
+
+    private fun tampilkanDialogHapus(data: JadwalData) {
+        AlertDialog.Builder(this)
+            .setTitle("Hapus Jadwal")
+            .setMessage("Hapus jadwal '${data.mapel}'?")
+            .setPositiveButton("Ya") { dialog, _ ->
+                dbHelper.deleteJadwal(data.id)
+                muatDataDariDatabase()
+                Toast.makeText(this, "Jadwal dihapus", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Tidak") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    private fun setInitialColorHighlight(b: ImageView?, p: ImageView?, g: ImageView?, o: ImageView?, pi: ImageView?) {
+        val target = when(warnaDipilih) {
+            R.drawable.bg_time_purple -> p
+            R.drawable.bg_time_green -> g
+            R.drawable.bg_time_orange -> o
+            R.drawable.bg_time_pink -> pi
+            else -> b
+        }
+        if (b != null && p != null && g != null && o != null && pi != null && target != null) {
+            highlightSelectedColor(b, p, g, o, pi, target)
+        }
     }
 
     private fun highlightSelectedColor(
@@ -201,11 +282,7 @@ class JadwalActivity : AppCompatActivity() {
         orange: ImageView, pink: ImageView, selected: ImageView
     ) {
         val allColors = listOf(blue, purple, green, orange, pink)
-
-        allColors.forEach { view ->
-            view.foreground = ContextCompat.getDrawable(this, R.drawable.bg_color_circle)
-        }
-
+        allColors.forEach { view -> view.foreground = ContextCompat.getDrawable(this, R.drawable.bg_color_circle) }
         selected.foreground = ContextCompat.getDrawable(this, R.drawable.bg_color_circle_selected)
     }
 }
